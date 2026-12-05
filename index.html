@@ -1,15 +1,34 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Swim Fantasy League</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#f3f7f9;--card:#fff;--ink:#10242e;--mut:#5b707b;--line:#d5e1e7;--acc:#006d8f}
-@media(prefers-color-scheme:dark){:root{--bg:#0c171d;--card:#13232c;--ink:#e6f0f4;--mut:#93a9b4;--line:#27404c;--acc:#4cc3e6}}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
-header,main{max-width:1000px;margin:auto;padding:12px 16px}nav button{margin:2px}
-.c{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin:10px 0;overflow-x:auto}
-table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
-input,select,button,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:5px;padding:4px 7px;max-width:100%}
-button{cursor:pointer;border-color:var(--acc)}button.on{background:var(--acc);color:var(--bg)}textarea{width:100%;box-sizing:border-box}
-small,.m{color:var(--mut)}.w{color:#c0620a}h2{font-size:18px}h3{font-size:15px;margin:6px 0}
+:root{--bg:#eef5f8;--card:#fff;--ink:#0b2230;--mut:#5a7381;--line:#dbe7ed;--acc:#0077a8;--on:#fff;--soft:#e7f4f9;--warn:#a34d00}
+@media(prefers-color-scheme:dark){:root{--bg:#07131b;--card:#0f212c;--ink:#e8f3f8;--mut:#92abb9;--line:#223b49;--acc:#45c8ee;--on:#042030;--soft:#14303e;--warn:#ffb066}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
+header{background:linear-gradient(135deg,#03293f,#05668d 60%,#0a93b5);color:#fff;padding:22px max(16px,calc(50% - 524px)) 0;position:relative}
+header:after{content:"";display:block;height:6px;margin:0 calc(50% - 50vw);background:repeating-linear-gradient(90deg,#ff5a4e 0 22px,#fff 22px 30px,#ffd23f 30px 52px,#fff 52px 60px)}
+h1,h2,.num{font-family:"Barlow Condensed",Inter,sans-serif;letter-spacing:.02em}
+h1{margin:0 0 12px;font-size:38px;line-height:1.1;text-transform:uppercase}
+nav{display:flex;gap:6px;overflow-x:auto;padding-bottom:12px}
+nav button{background:rgba(255,255,255,.12);border-color:transparent;color:#fff;border-radius:99px;white-space:nowrap}
+nav button:hover{background:rgba(255,255,255,.25)}nav button.on{background:#fff;color:#03293f}
+main{max-width:1080px;margin:auto;padding:12px 16px 48px}
+.c{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:16px 0;overflow-x:auto;box-shadow:0 4px 18px rgba(3,41,63,.07)}
+h2{font-size:24px;margin:0 0 10px;text-transform:uppercase}h3{font-size:15px;margin:14px 0 6px}
+table{border-collapse:collapse;width:100%}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--mut)}
+td,th{border-bottom:1px solid var(--line);padding:9px 8px;text-align:left;vertical-align:top}
+tr:last-child td{border-bottom:0}tr:hover td{background:var(--soft)}
+input,select,button,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 11px;max-width:100%}
+input[type=checkbox]{accent-color:var(--acc)}textarea{width:100%;margin-bottom:8px}
+button{cursor:pointer;font-weight:600;background:var(--acc);border-color:var(--acc);color:var(--on)}button:hover{filter:brightness(1.1)}
+:focus-visible{outline:3px solid #ffd23f;outline-offset:2px}
+button.danger{background:#c62f2f;border-color:#c62f2f;color:#fff}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:16px}
+.tiles .c{margin:0}.num{display:block;font-size:34px;line-height:1.1;color:var(--acc)}
+.auth{max-width:380px;margin:40px auto}.auth input,.auth button{width:100%;margin-bottom:10px}
+small,.m{color:var(--mut)}.w{color:var(--warn)}
 </style></head><body><header><h1 id="title">Swim Fantasy League</h1><nav id="nav"></nav></header><main id="main">Loading…</main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -192,8 +211,8 @@ async function load(){
   [l,e,c].forEach(check);L={...blank(),...l.data.data};ver=l.data.version;meets=e.data.map(x=>x.data).sort((a,b)=>b.date.localeCompare(a.date));claims=c.data;
   render();
 }
-function authScreen(){$("#nav").innerHTML="";$("#main").innerHTML=card("Sign in",
-  `<input id="em" type="email" placeholder="email"> <input id="pw" type="password" placeholder="password (6+ characters)"> <button data-a="signIn">Sign in</button> <button data-a="signUp">Create account</button>`)}
+function authScreen(){$("#nav").innerHTML="";$("#main").innerHTML=`<div class="auth">`+card("Sign in",
+  `<input id="em" type="email" placeholder="email"> <input id="pw" type="password" placeholder="password (6+ characters)"> <button data-a="signIn">Sign in</button> <button data-a="signUp">Create account</button>`)+`</div>`}
 async function save(){
   const r=await db.from("league").update({data:L,version:ver+1}).eq("id",1).eq("version",ver).select();check(r);
   if(!r.data.length)throw new Error("Someone else changed the league. Reloaded; please redo your change.");ver++;
@@ -204,7 +223,8 @@ Home(){const rows=ledger(L,meets,claims),st=standings(L,rows);
   const alerts=[];if(!L.settings.confirmed)alerts.push("Admin has not confirmed the scoring rules.");
   meets.forEach(m=>{const u=m.events.flatMap(e=>e.results).filter(r=>r.review).length;if(u)alerts.push(`${m.name}: ${u} rows need review`);if(!m.period)alerts.push(`${m.name}: no scoring period, so it does not score`)});
   if(rows.some(r=>r.why.startsWith("UNSCORED")))alerts.push("Some results are unscored: add event standards in Settings.");
-  return card(`${esc(L.name)} · ${esc(L.season)}`,`<p>Stage: <b>${L.stage}</b>. Latest meet: ${esc(meets[0]?.name||"none")}</p>${alerts.map(a=>`<p class="w">⚠ ${esc(a)}</p>`).join("")}`)+
+  const tiles=[["Swimmers",L.athletes.filter(a=>a.active!==false).length],["Meets",meets.length],["Draft picks",L.picks.length+"/"+L.teams.length*10],["Leader",st[0]&&st[0].pts>0?esc(st[0].name):"—"]];
+  return `<div class="tiles">${tiles.map(([k,v])=>`<div class="c"><small>${k}</small><span class="num">${v}</span></div>`).join("")}</div>`+card(`${esc(L.name)} · ${esc(L.season)}`,`<p>Stage: <b>${L.stage}</b>. Latest meet: ${esc(meets[0]?.name||"none")}</p>${alerts.map(a=>`<p class="w">⚠ ${esc(a)}</p>`).join("")}`)+
   card("Standings",table(["#","Team","W","L","T","Points"],st.map((t,i)=>[i+1,esc(t.name),t.w,t.l,t.t,t.pts.toFixed(1)]))+`<small>Order: ${L.settings.tiebreak==="points"?"total points, then win %":"win %, then total points (changeable default)"}. Matchups count once a period is marked final.</small>`)+
   card("Top performances",table(["Swimmer / relay","Event","Result","Pts"],[...rows].sort((a,b)=>b.final-a.final).slice(0,10).map(x=>[esc(x.r.name||x.r.team+" "+x.r.relay),esc(x.ev.heading),esc(x.r.final),x.final])))},
 Teams(){const rows=ledger(L,meets,claims);return L.teams.map(t=>{const mine=rows.filter(r=>r.team===t.id),picks=L.picks.filter(p=>p.team===t.id);
@@ -256,7 +276,8 @@ Setup(){const s=L.settings,f=(k,v,sz=14)=>`<input size="${sz}" data-l="${k}" val
   <p>Tie-break <select data-l="settings.tiebreak"><option value="winpct">win % then points</option><option value="points"${s.tiebreak==="points"?" selected":""}>points then win %</option></select></p>
   <h3>Event standards (time like 52.50 or 1:55.00; events appear after you import)</h3>`+table(["Event","Standard"],keys.map(k=>[esc(k),`<input data-std="${esc(k)}" value="${esc(s.standards[k]||"")}">`]))+`<p>New event key <input id="newkey" placeholder="boys 50 yards Freestyle"> <button data-a="addKey">Add</button></p>
   <label>${box("confirmed")} I approve these scoring and relay rules (required to draft or go active)</label>`)+
-  card("Backup and audit",`<button data-a="backup">Download backup</button> <button data-a="audit">Show last 50 changes</button><div id="log"></div>`)}
+  card("Backup and audit",`<button data-a="backup">Download backup</button> <button data-a="audit">Show last 50 changes</button><div id="log"></div>`)+
+  card("Delete league",`<p>Permanently erases swimmers, teams, draft, meets, claims and settings, and sets everyone else back to pending. Logins and the change history are kept. Download a backup first.</p><button class="danger" data-a="deleteLeague">Delete league</button>`)}
 };
 function render(){
   const tabs=Object.keys(views).filter(v=>admin()||!["Import","Setup"].includes(v));
@@ -284,7 +305,7 @@ async function readPdf(file){
 }
 const actions={
   signIn:async()=>{check(await db.auth.signInWithPassword({email:$("#em").value,password:$("#pw").value}))},
-  signUp:async()=>{const r=await db.auth.signUp({email:$("#em").value,password:$("#pw").value,options:{emailRedirectTo:location.href}});check(r);if(!r.data.session)alert("Check your email to confirm, then sign in.")},
+  signUp:async()=>{const r=await db.auth.signUp({email:$("#em").value,password:$("#pw").value,options:{emailRedirectTo:location.href}});check(r);if(!r.data.session)alert("Account created. If sign-in fails, ask the admin to confirm your account.")},
   signOut:async()=>{await db.auth.signOut();view="Home"},
   claimAdmin:async()=>check(await db.rpc("claim_admin")),
   reload:()=>{},
@@ -315,6 +336,12 @@ const actions={
       const ours=!L.school||norm(r.team)===norm(L.school);
       r.review=!!r.warn&&!r.reviewed||ours&&(ev.type==="relay"?r.memberIds.some(x=>!x):!r.athlete)}));
     check(await db.from("meets").upsert({id:d.id,file_hash:d.hash,data:d}));draftImport=null},
+  deleteLeague:async()=>{if(prompt(`This cannot be undone. Type the league name to delete it:\n${L.name}`)!==L.name){alert("Nothing was deleted.");return}
+    L=blank();await save();
+    check(await db.from("meets").delete().neq("id",""));
+    check(await db.from("members").update({role:"pending",team_id:null}).neq("user_id",me.user_id));
+    check(await db.from("members").update({team_id:null}).eq("user_id",me.user_id));
+    draftImport=null;view="Home";alert("League deleted. You are still the admin.")},
   backup:()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify({league:L,meets,claims},null,1)],{type:"application/json"}));a.download="swim-league-backup.json";a.click()},
   audit:async()=>{const r=await db.from("audit").select("*").order("id",{ascending:false}).limit(50);check(r);
     $("#log").innerHTML=table(["When","Who","What","Before / after"],r.data.map(x=>[new Date(x.at).toLocaleString(),esc(members.find(m=>m.user_id===x.user_id)?.email),esc(x.what),`<details><summary>view</summary><small>${esc(JSON.stringify(x.before))}<hr>${esc(JSON.stringify(x.after))}</small></details>`]))}
