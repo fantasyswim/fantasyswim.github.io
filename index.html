@@ -224,13 +224,19 @@ async function load(){
   if(!user)return authScreen();
   const m=await db.from("members").select("*");check(m);members=m.data;me=members.find(x=>x.user_id===user.id);
   if(!me||me.role==="pending"){$("#nav").innerHTML="";$("#main").innerHTML=card("Waiting for approval",
-    `<p>Signed in as ${esc(user.email)}. Ask the league admin to approve you.</p><p>Setting up a new league? <button data-a="claimAdmin">Become admin</button></p><button data-a="signOut">Sign out</button>`);return}
+    `<p>Signed in as ${esc(uname(user.email))}. Ask the league admin to approve you.</p><p>Setting up a new league? <button data-a="claimAdmin">Become admin</button></p><button data-a="signOut">Sign out</button>`);return}
   const [l,e,c]=await Promise.all([db.from("league").select("*").single(),db.from("meets").select("*"),db.from("claims").select("*")]);
   [l,e,c].forEach(check);L={...blank(),...l.data.data};ver=l.data.version;meets=e.data.map(x=>x.data).sort((a,b)=>b.date.localeCompare(a.date));claims=c.data;
   render();
 }
 function authScreen(){$("#nav").innerHTML="";$("#main").innerHTML=`<div class="auth">`+card("Sign in",
-  `<input id="em" type="email" placeholder="email"> <input id="pw" type="password" placeholder="password (6+ characters)"> <button data-a="signIn">Sign in</button> <button data-a="signUp">Create account</button>`)+`</div>`}
+  `<input id="em" placeholder="username" autocomplete="username" autocapitalize="none"> <input id="pw" type="password" placeholder="password (6+ characters)" autocomplete="current-password"> <button data-a="signIn">Sign in</button> <button data-a="signUp">Create account</button>`)+`</div>`}
+// Supabase needs an email-shaped ID, so usernames get a fixed suffix. Real emails still work for older accounts.
+const DOMAIN="@users.noreply.github.com";
+const login=()=>{const u=$("#em").value.trim().toLowerCase();
+  if(!u.includes("@")&&!/^[a-z0-9._-]{3,30}$/.test(u))throw new Error("Username: 3 to 30 letters, numbers, dots, dashes or underscores, no spaces.");
+  return {email:u.includes("@")?u:u+DOMAIN,password:$("#pw").value}};
+const uname=e=>String(e??"").replace(DOMAIN,"");
 async function save(){
   const r=await db.from("league").update({data:L,version:ver+1}).eq("id",1).eq("version",ver).select();check(r);
   if(!r.data.length)throw new Error("Someone else changed the league. Reloaded; please redo your change.");ver++;
@@ -284,7 +290,7 @@ Import(){let h=card("Import completed results",`<input type="file" accept="appli
 Setup(){const s=L.settings,f=(k,v,sz=14)=>`<input size="${sz}" data-l="${k}" value="${esc(v)}">`,box=k=>`<input type="checkbox" data-l="settings.${k}"${s[k]?" checked":""}>`;
   const keys=[...new Set([...Object.keys(s.standards),...meets.flatMap(m=>m.events.map(eventKey))])].sort();
   return card("League",`Name ${f("name",L.name)} Season ${f("season",L.season,8)} School label as printed ${f("school",L.school)}<p>Stage <select data-l="stage">${["setup","draft","active","completed"].map(x=>`<option${x===L.stage?" selected":""}>${x}</option>`).join("")}</select></p>`)+
-  card("Accounts",table(["Email","Role","Team"],members.map(m=>[esc(m.email),`<select data-c="role" data-id="${m.user_id}"${m.user_id===me.user_id?" disabled":""}>${["pending","viewer","manager","admin"].map(x=>`<option${x===m.role?" selected":""}>${x}</option>`).join("")}</select>`,`<select data-c="team" data-id="${m.user_id}">${opts(L.teams.map(t=>[t.id,t.name]),m.team_id)}</select>`])))+
+  card("Accounts",table(["Account","Role","Team",""],members.map(m=>[esc(uname(m.email)),`<select data-c="role" data-id="${m.user_id}"${m.user_id===me.user_id?" disabled":""}>${["pending","viewer","manager","admin"].map(x=>`<option${x===m.role?" selected":""}>${x}</option>`).join("")}</select>`,`<select data-c="team" data-id="${m.user_id}">${opts(L.teams.map(t=>[t.id,t.name]),m.team_id)}</select>`,m.user_id===me.user_id?"":`<button class="danger" data-a="removeAccount" data-id="${m.user_id}">Remove</button>`])))+
   card("Teams (draft order is top to bottom)",table(["Team","Manager name","Manager's swimmer",""],L.teams.map((t,i)=>[f(`teams.${i}.name`,t.name),f(`teams.${i}.manager`,t.manager),`<select data-l="teams.${i}.mgr">${athOpts(t.mgr)}</select>`,i?`<button data-a="up" data-id="${i}">↑</button>`:""])))+
   card("Swimmers",`<textarea id="bulk" rows="4" placeholder="One per line:  Last, First | grade"></textarea><button data-a="addSwimmers">Add</button>`+table(["Name","Grade","Active","Other spellings (separate with ;)"],L.athletes.map((a,i)=>[f(`athletes.${i}.name`,a.name,22),f(`athletes.${i}.grade`,a.grade||"",4),`<input type="checkbox" data-l="athletes.${i}.active"${a.active!==false?" checked":""}>`,`<input size="24" data-al="${i}" value="${esc((a.aliases||[]).join("; "))}">`])))+
   card("Scoring periods and matchups",L.periods.map((p,i)=>`<p>${f(`periods.${i}.name`,p.name)} final <input type="checkbox" data-l="periods.${i}.final"${p.final?" checked":""}></p>`+L.matchups.map((m,j)=>m.period!==p.id?"":`<p><select data-l="matchups.${j}.a">${opts(L.teams.map(t=>[t.id,t.name]),m.a)}</select> vs <select data-l="matchups.${j}.b">${opts(L.teams.map(t=>[t.id,t.name]),m.b)}</select> <button data-a="delMatch" data-id="${j}">×</button></p>`).join("")+`<button data-a="addMatch" data-id="${p.id}">Add matchup</button>`).join("")+`<p><button data-a="addPeriod">Add period</button></p>`)+
@@ -325,8 +331,8 @@ async function readPdf(file){
   rematch(d);return d;
 }
 const actions={
-  signIn:async()=>{check(await db.auth.signInWithPassword({email:$("#em").value,password:$("#pw").value}))},
-  signUp:async()=>{const r=await db.auth.signUp({email:$("#em").value,password:$("#pw").value,options:{emailRedirectTo:location.href}});check(r);if(!r.data.session)toast("Account created. If sign-in fails, ask the admin to confirm your account.")},
+  signIn:async()=>{check(await db.auth.signInWithPassword(login()))},
+  signUp:async()=>{const r=await db.auth.signUp(login());check(r);if(!r.data.session)toast("Turn off Confirm email in Supabase, then delete this user there and sign up again.")},
   signOut:async()=>{await db.auth.signOut();view="Home"},
   claimAdmin:async()=>check(await db.rpc("claim_admin")),
   reload:()=>{},
@@ -362,6 +368,8 @@ const actions={
     [["50","Freestyle","22.50"],["100","Freestyle","49.50"],["200","Freestyle","1:49.00"],["500","Freestyle","4:55.00"],["100","Backstroke","55.50"],["100","Breaststroke","1:02.00"],["100","Butterfly","54.00"],["200","Individual Medley","2:02.00"],["200","Medley Relay","1:40.00"],["200","Freestyle Relay","1:30.00"],["400","Freestyle Relay","3:20.00"]]
     .forEach(([d,st,t])=>{const k=`boys ${d} yards ${st}`;if(!s[k])s[k]=t});
     L.settings.version=(L.settings.version||1)+1;await save()},
+  removeAccount:async b=>{const m=members.find(m=>m.user_id===b.dataset.id);if(!confirm(`Permanently remove the account "${uname(m.email)}"?`))return;
+    check(await db.rpc("remove_account",{target:m.user_id}));toast("Account removed")},
   deleteLeague:async()=>{if(prompt(`This cannot be undone. Type the league name to delete it:\n${L.name}`)!==L.name){toast("Nothing was deleted.");return}
     L=blank();await save();
     check(await db.from("meets").delete().neq("id",""));
@@ -370,7 +378,7 @@ const actions={
     draftImport=null;view="Home";toast("League deleted. You are still the admin.")},
   backup:()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify({league:L,meets,claims},null,1)],{type:"application/json"}));a.download="swim-league-backup.json";a.click()},
   audit:async()=>{const r=await db.from("audit").select("*").order("id",{ascending:false}).limit(50);check(r);
-    $("#log").innerHTML=table(["When","Who","What","Before / after"],r.data.map(x=>[new Date(x.at).toLocaleString(),esc(members.find(m=>m.user_id===x.user_id)?.email),esc(x.what),`<details><summary>view</summary><small>${esc(JSON.stringify(x.before))}<hr>${esc(JSON.stringify(x.after))}</small></details>`]))}
+    $("#log").innerHTML=table(["When","Who","What","Before / after"],r.data.map(x=>[new Date(x.at).toLocaleString(),esc(uname(members.find(m=>m.user_id===x.user_id)?.email)),esc(x.what),`<details><summary>view</summary><small>${esc(JSON.stringify(x.before))}<hr>${esc(JSON.stringify(x.after))}</small></details>`]))}
 };
 async function run(fn,reload=true){document.body.classList.add("busy");try{await fn();if(reload)await load()}catch(e){toast(e.message);await load()}finally{document.body.classList.remove("busy")}}
 // Pick up other people's draft picks and claims without a manual refresh.
