@@ -68,18 +68,19 @@ const eventKey=e=>[({men:"boys",women:"girls"}[e.gender.toLowerCase()]||e.gender
 function layout(words,width){
   const heads=words.filter(w=>/^\(?(#\d*|Event)$|^\(?(#\s*\d+|Event\s+\d+)\b/i.test(w.s));
   const starts=[];heads.map(w=>w.x).sort((a,b)=>a-b).forEach(x=>{if(!starts.length||x-starts[starts.length-1]>width*.2)starts.push(x)});
-  const top=heads.length?Math.min(...heads.map(w=>w.y))-4:0;
+  const rw=words.filter(w=>/^Results\b/i.test(w.s)&&w.y<110).sort((a,b)=>a.y-b.y)[0];
+  const top=rw?rw.y+4:heads.length?Math.min(...heads.map(w=>w.y))-4:0;
   const cuts=starts.slice(1).map(x=>x-4);
   const cols=[...Array(cuts.length+1)].map(()=>[]);
   words.filter(w=>w.y>=top).forEach(w=>cols[cuts.filter(c=>w.x>=c).length].push(w));
   return cols.map(ws=>{const lines=[];ws.sort((a,b)=>a.y-b.y||a.x-b.x).forEach(w=>{const l=lines[lines.length-1];
     if(l&&Math.abs(w.y-l.y)<3)l.w.push(w);else lines.push({y:w.y,w:[w]})});
-    lines.forEach(l=>{l.w.sort((a,b)=>a.x-b.x);l.text=l.w.map(w=>w.s).join(" ").replace(/\s+/g," ").trim()});return lines});
+    lines.forEach(l=>{l.w.sort((a,b)=>a.x-b.x);l.text=l.w.map(w=>w.s).join(" ").replace(/\s*\u03d0\s*/g,"f").replace(/\s+/g," ").trim()});return lines});
 }
 
 // pages: [{words,width}]
 function parseMeet(pages){
-  const events=[],warnings=[];let meta={name:"",date:""};
+  const events=[],warnings=[];let meta={name:"",date:""},ev=null,res=null,hasSeed=false,hasPoints=false;
   pages.forEach((pg,pi)=>{
     if(!pg.words.length){warnings.push(`Page ${pi+1} has no selectable text (scanned?). It was NOT imported.`);return}
     if(pi===0){const top=layout(pg.words.map(w=>({...w})),pg.width);const all=[...pg.words].sort((a,b)=>a.y-b.y);
@@ -87,7 +88,6 @@ function parseMeet(pages){
       for(const l of lines.slice(0,8)){const t=l.w.sort((a,b)=>a.x-b.x).map(w=>w.s).join(" ");const d=/(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(t);
         if(d&&!/meet manager/i.test(t)){meta={name:t.slice(0,d.index).replace(/[-–\s]+$/,""),date:`${d[3]}-${d[1].padStart(2,"0")}-${d[2].padStart(2,"0")}`};break}}}
     layout(pg.words,pg.width).forEach((lines,ci)=>{
-      let ev=null,res=null,hasSeed=false,hasPoints=false;
       for(const line of lines){
         const t=line.text, h=parseHeading(t);
         if(h){ev=events.find(e=>e.num===h.num&&e.gender===h.gender&&e.distance===h.distance&&e.stroke===h.stroke&&e.division===h.division);
@@ -97,13 +97,14 @@ function parseMeet(pages){
         if(!ev){continue}
         if(/record\s*:|meet manager|^results\b|^page\s+\d/i.test(t))continue;
         const tok=t.split(" ");
+        const isFin=x=>TIME.test(x)||(ev.type==="diving"&&/^[xX]?\d{2,3}\.\d{1,2}$/.test(x));
         // main row: ends in [seed] final [points]
         let end=tok.length,points=null;
-        if(hasPoints&&end>2&&/^\d{1,2}(\.5)?$/.test(tok[end-1])&&(TIME.test(tok[end-2])||STAT.test(tok[end-2]))){points=+tok[--end]}
+        if(hasPoints&&end>2&&/^\d{1,2}(\.5)?$/.test(tok[end-1])&&(isFin(tok[end-2])||STAT.test(tok[end-2]))){points=+tok[--end]}
         const fin=tok[end-1];
         const isRoster=/\d\)/.test(t)||(ev.type==="relay"&&(t.match(/,/g)||[]).length>0&&!TIME.test(fin));
         const splitLine=tok.every(x=>/^\(?(?:\d+:)?\d{1,2}\.\d{2}\)?$/.test(x));
-        const main=!isRoster&&!splitLine&&tok.length>1&&(TIME.test(fin)||STAT.test(fin));
+        const main=!isRoster&&!splitLine&&tok.length>1&&(isFin(fin)||STAT.test(fin));
         if(main){
           end--;let seed=null;
           if(hasSeed&&end>1&&(TIME.test(tok[end-1])||STAT.test(tok[end-1])))seed=tok[--end];
