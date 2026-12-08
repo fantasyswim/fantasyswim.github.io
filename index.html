@@ -187,14 +187,14 @@ function ledger(L,meets,claims){
     }}
   const seenFr=new Set();
   for(const c of claims){const f=parseFr(c);if(!f||f.team!==c.team_id)continue;const per=claimPer(c,meets);if(!per)continue;
-    const dk=[per,f.team,f.key].join("|");if(seenFr.has(dk))continue;seenFr.add(dk);
+    if(!weekOptions(meets).some(x=>x.key===f.key))continue;const dk=[per,f.team].join("|");if(seenFr.has(dk))continue;seenFr.add(dk);
     const sc=frWeekScore(L,meets,per,f);if(!sc)continue;const {m,opt,e}=sc;
     const ev={...opt,id:"fr:"+f.key,num:99,division:"",results:[],heading:opt.heading+" (fantasy relay)"};
     const r={id:c.result_id,name:e.ok?"Fantasy relay: "+e.legs.map(x=>x.name).join(" / "):"Fantasy relay",team:"",relay:"",final:e.ok?fmt(e.total):"—",legs:e.legs||[],splits:[],status:"official",exh:false};
     const b=e.ok?points(L,ev,{status:"official",value:e.total,exh:false}):{p:0,why:e.why};
-    const base=Math.round(b.p*L.settings.relayScale*10)/10,ok=e.ok&&L.settings.relays;
+    const mm=opt.stroke==="Medley Relay"?(L.settings.medleyMult??1.1):1,base=Math.round(b.p*L.settings.relayScale*mm*10)/10,ok=e.ok&&L.settings.relays;
     rows.push({period:per,team:f.team,meet:m,ev,r,base,mult:1,final:ok?base:0,
-      why:e.ok?(L.settings.relays?b.why+` × relay scale ${L.settings.relayScale}`:"Relays are turned off"):"Not valid: "+e.why});}
+      why:e.ok?(L.settings.relays?b.why+` × relay scale ${L.settings.relayScale}`+(mm!==1?` × medley bonus ${mm}`:""):"Relays are turned off"):"Not valid: "+e.why});}
   if(L.settings.bestOnly){const best={};rows.forEach(x=>{if(x.ev.type!=="relay"){const k=x.period+x.r.athlete;if(!best[k]||x.final>best[k].final)best[k]=x}});
     rows.forEach(x=>{if(x.ev.type!=="relay"&&best[x.period+x.r.athlete]!==x){x.final=0;x.why="Only best swim per period counts"}})}
   return rows;
@@ -239,7 +239,7 @@ const parseFr=c=>{const p=String(c.result_id||"").split("|");return p[0]==="fr"&
 const claimPer=(c,meets)=>String(c.meet_id).startsWith("wk:")?String(c.meet_id).slice(3):(meets.find(x=>x.id===c.meet_id)||{}).period;
 const wkKey=o=>gnorm(o.gender)+" "+o.stroke;
 function weekOptions(meets){const unit=meets.flatMap(m=>m.events).find(e=>e.unit)?.unit||"Yards",o=[];
-  for(const g of ["Boys","Girls"])for(const stroke of ["Freestyle Relay","Medley Relay"])o.push({key:g.toLowerCase()+" "+stroke,gender:g,distance:200,unit,stroke,type:"relay",heading:`${g} 200 ${stroke}`});return o}
+  for(const g of ["Boys"])for(const stroke of ["Freestyle Relay","Medley Relay"])o.push({key:g.toLowerCase()+" "+stroke,gender:g,distance:200,unit,stroke,type:"relay",heading:`${g} 200 ${stroke}`});return o}
 // Lineups lock once the week is final or a meet has been imported into it (results are out).
 const weekLocked=(L,meets,pid)=>{const p=L.periods.find(x=>x.id===pid);return !p||!!p.final||meets.some(m=>m.period===pid)};
 // Score a saved lineup using the splits from the meet(s) assigned to its week. null = no meet yet (nothing to score).
@@ -269,12 +269,12 @@ function standings(L,rows){
 }
 const blank=()=>({name:"My Swim League",season:"2026-27",school:"",stage:"setup",athletes:[],picks:[],moves:[],periods:[],matchups:[],
   teams:[1,2,3,4].map(i=>({id:"t"+i,name:"Team "+i,manager:"",mgr:""})),
-  settings:{snake:true,exhibition:false,diving:false,relays:true,bestOnly:false,curve:3,relayScale:1,faMult:0.9,maxSubs:1,minOwned:3,tiebreak:"winpct",confirmed:false,standards:{}}});
+  settings:{snake:true,exhibition:false,diving:false,relays:true,bestOnly:false,curve:3,relayScale:1,medleyMult:1.1,faMult:0.9,maxSubs:1,minOwned:3,tiebreak:"winpct",confirmed:false,standards:{}}});
 //</core>
 
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
-let db,me,L,ver,meets=[],claims=[],members=[],view="Home",draftImport=null,trades=[],tradesOff=false,relayDraft={},relayTeam="",relayWeek="",tradeDraft={from:"",to:"",give:[],get:[],note:""},dropChecked=false,anim=null;
+let db,me,L,ver,meets=[],claims=[],members=[],view="Home",draftImport=null,trades=[],tradesOff=false,relayDraft={},relayTeam="",relayWeek="",relayKind={},tradeDraft={from:"",to:"",give:[],get:[],note:""},dropChecked=false,anim=null;
 const admin=()=>me.role==="admin";
 const aname=id=>L.athletes.find(a=>a.id===id)?.name||"?";
 const tname=id=>L.teams.find(t=>t.id===id)?.name||"Free agent";
@@ -352,23 +352,26 @@ Trades(){
     (mgrOK&&me.team_id===x.from_team?`<button class="danger" data-a="respondTrade" data-act="cancel" data-id="${x.id}">Cancel</button>`:"")])):"<p class=m>None</p>");
   return h+card("Trade history",done.length?table(["Sent","From","Sends","To","Sends","Note","Result"],done.map(x=>[...row(x),esc(x.status)])):"<p class=m>None yet</p>")},
 Relays(){
-  const can=me.role==="manager"||admin(),teams=admin()?L.teams:L.teams.filter(t=>t.id===me.team_id),tid=teams.find(t=>t.id===relayTeam)?.id||teams[0]?.id||"";
+  const can=(me.role==="manager"||admin())&&!!me.team_id,tid=me.team_id||"";
   if(!L.periods.length)return card("Fantasy relays","<p class=m>The admin has not created any scoring weeks yet.</p>");
   const wk=L.periods.find(p=>p.id===relayWeek)||L.periods.find(p=>!weekLocked(L,meets,p.id))||L.periods[0],locked=weekLocked(L,meets,wk.id),editable=can&&tid&&!locked;
   const rows=ledger(L,meets,claims),mu=L.matchups.find(x=>x.period===wk.id&&(x.a===tid||x.b===tid)),opp=mu&&(mu.a===tid?mu.b:mu.a);
   const roster=L.athletes.filter(a=>a.active!==false&&owner(L,a.id,wk.id)===tid),myClaim=opt=>claims.find(c=>claimPer(c,meets)===wk.id&&c.team_id===tid&&parseFr(c)?.key===opt.key);
-  let h=card("Fantasy relays",`<p><small>Pick the week, then build your relays <b>before the meet</b>. Choose four swimmers from your roster for each relay (for the medley, one per stroke). Lineups lock when the week's meet results are imported. Afterwards each swimmer's time is the split they actually swam at that meet: <b>free relay</b> uses a 200 free relay split, otherwise their 50 split from a 400 free relay, their 50 free, or a freestyle medley-relay leg; <b>medley relay</b> uses the stroke leg they swam. Splits are never estimated. A swimmer with no recorded split makes the lineup score 0. Scored with the relay formula × relay scale. Other teams' lineups stay hidden until the week locks.</small></p>
-    <p>Week <select data-c="rweek">${opts(L.periods.map(p=>[p.id,p.name]),wk.id,"—")}</select>`+(admin()?` Building for <select data-c="rteam">${opts(L.teams.map(t=>[t.id,t.name]),tid,"—")}</select>`:"")+`</p>
+  let h=card("Fantasy relays",`<p><small>Pick the week, then build your relays <b>before the meet</b>. Choose four swimmers from your roster for each relay (for the medley, one per stroke). Lineups lock when the week's meet results are imported. Afterwards each swimmer's time is the split they actually swam at that meet: <b>free relay</b> uses a 200 free relay split, otherwise their 50 split from a 400 free relay, their 50 free, or a freestyle medley-relay leg; <b>medley relay</b> uses the stroke leg they swam. Splits are never estimated. A swimmer with no recorded split makes the lineup score 0. Scored with the relay formula × relay scale. You can only build for your own team, and other teams' lineups stay hidden until the week locks.</small></p>
+    <p>Week <select data-c="rweek">${opts(L.periods.map(p=>[p.id,p.name]),wk.id,"—")}</select>`+""+`</p>
     <p>${locked?`<span class=w>${wk.final?"Final":"Results are in"}: lineups for ${esc(wk.name)} are locked.</span>`:`<b>${esc(wk.name)}</b> is open for lineups.`}${opp?` Matchup: ${esc(tname(tid))} vs ${esc(tname(opp))}.`:""}</p>`+(tid?"":"<p class=m>You are not on a team yet.</p>"));
-  h+=card(`${esc(wk.name)} lineups${tid?" · "+esc(tname(tid)):""}`,!tid?"<p class=m>No team.</p>":weekOptions(meets).map(opt=>{
+  const mm=L.settings.medleyMult??1.1,mine=weekOptions(meets).map(o=>({o,claim:myClaim(o)})),kindK=wk.id+"|"+tid,
+    kind=relayKind[kindK]||mine.find(x=>x.claim)?.o.stroke||"Freestyle Relay",saved0=mine.find(x=>x.claim);
+  h+=card(`${esc(wk.name)} relay${tid?" · "+esc(tname(tid)):""}`,!tid?"<p class=m>No team.</p>":`<p><small>Your team swims <b>one</b> relay this week. The medley is worth ×${mm} compared with the free relay. Saving a lineup replaces any other relay you saved for this week.</small></p>
+    <p>Relay <select data-c="rkind" data-k="${esc(kindK)}" ${editable?"":"disabled"}>${opts([["Freestyle Relay","200 Free relay"],["Medley Relay","200 Medley relay (×"+mm+" points)"]],kind,"—")}</select>${saved0&&saved0.o.stroke!==kind?` <small>Saved: ${esc(saved0.o.heading)}, switching and saving replaces it.</small>`:""}</p>`+weekOptions(meets).filter(o=>o.stroke===kind).map(opt=>{
     const key=[wk.id,opt.key,tid].join("|"),claim=myClaim(opt),saved=claim?parseFr(claim).ids:["","","",""],cur=relayDraft[key]||saved,sc=claim&&frWeekScore(L,meets,wk.id,parseFr(claim));
     const body=LEGS[opt.stroke].map((lab,i)=>[lab,editable?`<select data-fr="${esc(key)}|${i}">${opts(roster.filter(a=>!cur.some((x,j)=>j!==i&&x===a.id)).map(a=>[a.id,a.name]),cur[i],"choose swimmer")}</select>`:esc(cur[i]?aname(cur[i]):"—"),sc&&sc.e.legs?fmt(sc.e.legs[i]?.t):""]);
     const filled=cur.every(Boolean),same=claim&&JSON.stringify(cur)===JSON.stringify(saved);
     let sum=!filled?"<small>Pick four swimmers.</small>":same?"<small>Saved ✓ · waiting for results</small>":"<small>Not saved yet</small>";
-    if(sc){const pv=sc.e.ok&&points(L,sc.opt,{status:"official",value:sc.e.total,exh:false});sum=sc.e.ok?`<b>${fmt(sc.e.total)}</b> → ${pv.p?Math.round(pv.p*L.settings.relayScale*10)/10+" pts":`<span class=w>${esc(pv.why)}</span>`}`:`<span class=w>${esc(sc.e.why)}</span>`}
+    if(sc){const pv=sc.e.ok&&points(L,sc.opt,{status:"official",value:sc.e.total,exh:false}),f=opt.stroke==="Medley Relay"?mm:1;sum=sc.e.ok?`<b>${fmt(sc.e.total)}</b> → ${pv.p?Math.round(pv.p*L.settings.relayScale*f*10)/10+" pts":`<span class=w>${esc(pv.why)}</span>`}`:`<span class=w>${esc(sc.e.why)}</span>`}
     else if(locked&&!claim)sum="<small>No lineup was saved.</small>";
     return `<h3>${esc(opt.heading)}</h3>`+table(["Leg","Swimmer",sc?"Split":""],body)+`<p>${sum}</p>`+(editable?`<button data-a="saveRelay" data-k="${esc(key)}">Save lineup</button> <button class="danger" data-a="clearRelay" data-k="${esc(key)}">Clear</button>`:"")}).join("<hr>"));
-  const all=claims.map(c=>({c,f:parseFr(c),per:claimPer(c,meets)})).filter(x=>x.f&&x.per&&(admin()||x.f.team===me.team_id||weekLocked(L,meets,x.per)));
+  const all=claims.map(c=>({c,f:parseFr(c),per:claimPer(c,meets)})).filter(x=>x.f&&x.per&&(x.f.team===me.team_id||weekLocked(L,meets,x.per)));
   return h+card("All fantasy relays",all.length?table(["Week","Team","Relay","Swimmers","Time","Pts"],all.map(({f,per})=>{
     const r=rows.find(x=>x.period===per&&x.team===f.team&&x.ev.id==="fr:"+f.key),o=weekOptions(meets).find(o=>o.key===f.key);
     return [esc(L.periods.find(p=>p.id===per)?.name||"?"),esc(tname(f.team)),esc(o?o.heading:f.key),esc(f.ids.map(aname).join(", ")),r?esc(r.r.final):"<small>pending</small>",r?r.final:""]})):"<p class=m>No lineups saved yet.</p>")},
@@ -396,7 +399,7 @@ Setup(){const s=L.settings,f=(k,v,sz=14)=>`<input size="${sz}" data-l="${k}" val
   card("Swimmers",`<textarea id="bulk" rows="4" placeholder="One per line:  Last, First | grade"></textarea><button data-a="addSwimmers">Add</button>`+table(["Name","Grade","Active","Other spellings (separate with ;)",""],L.athletes.map((a,i)=>[f(`athletes.${i}.name`,a.name,22),f(`athletes.${i}.grade`,a.grade||"",4),`<input type="checkbox" data-l="athletes.${i}.active"${a.active!==false?" checked":""}>`,`<input size="24" data-al="${i}" value="${esc((a.aliases||[]).join("; "))}">`,`<button class="danger" data-a="removeSwimmer" data-id="${a.id}">Remove</button>`])))+
   card("Scoring periods and matchups",L.periods.map((p,i)=>`<p>${f(`periods.${i}.name`,p.name)} final <input type="checkbox" data-l="periods.${i}.final"${p.final?" checked":""}></p>`+L.matchups.map((m,j)=>m.period!==p.id?"":`<p><select data-l="matchups.${j}.a">${opts(L.teams.map(t=>[t.id,t.name]),m.a)}</select> vs <select data-l="matchups.${j}.b">${opts(L.teams.map(t=>[t.id,t.name]),m.b)}</select> <button data-a="delMatch" data-id="${j}">×</button></p>`).join("")+`<button data-a="addMatch" data-id="${p.id}">Add matchup</button>`).join("")+`<p><button data-a="addPeriod">Add period</button></p>`)+
   card("Scoring rules",`<p>Points = 100 × (standard ÷ time)<sup>curve</sup> (diving: score ÷ standard). A swim equal to the standard earns 100. These starting values are placeholders for you to approve.</p>
-  <p>Curve ${f("settings.curve",s.curve,4)} Relay scale ${f("settings.relayScale",s.relayScale,4)}</p>
+  <p>Curve ${f("settings.curve",s.curve,4)} Relay scale ${f("settings.relayScale",s.relayScale,4)} Medley relay bonus ×${f("settings.medleyMult",s.medleyMult??1.1,4)}</p>
   <p>${box("snake")} snake draft ${box("exhibition")} exhibition counts ${box("diving")} diving counts ${box("relays")} relays count ${box("bestOnly")} only best individual swim per period</p>
   <p>Tie-break <select data-l="settings.tiebreak"><option value="winpct">win % then points</option><option value="points"${s.tiebreak==="points"?" selected":""}>points then win %</option></select></p>
   <p><button data-a="loadStd">Load recommended boys standards (25-yard)</button></p><h3>Event standards (time like 52.50 or 1:55.00; events appear after you import)</h3>`+table(["Event","Standard"],keys.map(k=>[esc(k),`<input data-std="${esc(k)}" value="${esc(s.standards[k]||"")}">`]))+`<p>New event key <input id="newkey" placeholder="boys 50 yards Freestyle"> <button data-a="addKey">Add</button></p>
@@ -509,9 +512,9 @@ const actions={
   addKey:async()=>{const k=$("#newkey").value.trim();if(k){L.settings.standards[k]="";await save()}},
   saveRelay:async b=>{const [pid,key,tid]=b.dataset.k.split("|");
     if(weekLocked(L,meets,pid))throw new Error("This week's lineups are locked (results are in or the week is final).");
-    if(!admin()&&(me.role!=="manager"||me.team_id!==tid))throw new Error("You can only build your own team's relays.");
+    if(!me.team_id||me.team_id!==tid)throw new Error("You can only build your own team's relays.");
     const opt=weekOptions(meets).find(o=>o.key===key);if(!opt)throw new Error("Unknown relay.");
-    const old=claims.filter(c=>claimPer(c,meets)===pid&&c.team_id===tid&&parseFr(c)?.key===key),ids=relayDraft[b.dataset.k]||(old[0]?parseFr(old[0]).ids:[]);
+    const old=claims.filter(c=>claimPer(c,meets)===pid&&c.team_id===tid&&parseFr(c)),ids=relayDraft[b.dataset.k]||(old.find(c=>parseFr(c).key===key)?parseFr(old.find(c=>parseFr(c).key===key)).ids:[]);
     if(ids.length!==4||ids.some(i=>!i))throw new Error("Pick all four swimmers.");
     if(new Set(ids).size!==4)throw new Error("The same swimmer is used twice.");
     const bad=ids.find(i=>owner(L,i,pid)!==tid);if(bad)throw new Error(aname(bad)+" is not on this team's roster.");
@@ -519,7 +522,7 @@ const actions={
     check(await db.from("claims").insert({meet_id:"wk:"+pid,result_id:frId(tid,key,ids),team_id:tid}));delete relayDraft[b.dataset.k];toast("Lineup saved")},
   clearRelay:async b=>{const [pid,key,tid]=b.dataset.k.split("|");
     if(weekLocked(L,meets,pid))throw new Error("This week's lineups are locked.");
-    if(!admin()&&(me.role!=="manager"||me.team_id!==tid))throw new Error("You can only change your own team's relays.");
+    if(!me.team_id||me.team_id!==tid)throw new Error("You can only change your own team's relays.");
     for(const c of claims.filter(c=>claimPer(c,meets)===pid&&c.team_id===tid&&parseFr(c)?.key===key))check(await db.from("claims").delete().eq("meet_id",c.meet_id).eq("result_id",c.result_id));
     delete relayDraft[b.dataset.k]},
   sendTrade:async()=>{const {from,to}=tradeSides(),d=tradeDraft;
@@ -583,6 +586,7 @@ document.addEventListener("change",e=>{const t=e.target,v=t.type==="checkbox"?t.
   if(ds.d){setPath(draftImport,ds.d,v);const em=/^events\.(\d+)\.(gender|distance|unit|stroke)$/.exec(ds.d);if(em){const ev=draftImport.events[em[1]];ev.fixed=true;if(em[2]==="distance")ev.distance=+v||null}const m=/^(events\.\d+\.results\.\d+)\./.exec(ds.d);if(m)setPath(draftImport,m[1]+".reviewed",true);return}
   if(ds.fr){const p=ds.fr.split("|"),k=p.slice(0,3).join("|"),old=claims.find(c=>claimPer(c,meets)===p[0]&&c.team_id===p[2]&&parseFr(c)?.key===p[1]),n=[...(relayDraft[k]||(old?parseFr(old).ids:["","","",""]))];n[+p[3]]=v;relayDraft[k]=n;render();return}
   if(ds.c==="rteam"){relayTeam=v;render();return}
+  if(ds.c==="rkind"){relayKind[ds.k]=v;render();return}
   if(ds.c==="rweek"){relayWeek=v;render();return}
   if(ds.c==="tfrom"){tradeDraft.from=v;tradeDraft.give=[];tradeDraft.get=[];tradeDraft.to="";render();return}
   if(ds.c==="tto"){tradeDraft.to=v;tradeDraft.get=[];render();return}
@@ -593,7 +597,7 @@ document.addEventListener("change",e=>{const t=e.target,v=t.type==="checkbox"?t.
   if(ds.c==="role"||ds.c==="team")run(async()=>check(await db.from("members").update({[ds.c==="role"?"role":"team_id"]:v||null}).eq("user_id",ds.id)));
   if(ds.al!==undefined)run(async()=>{L.athletes[ds.al].aliases=v.split(";").map(x=>x.trim()).filter(Boolean);await save()});
   if(ds.std!==undefined)run(async()=>{L.settings.standards[ds.std]=v.trim();L.settings.version=(L.settings.version||1)+1;await save()});
-  if(ds.l)run(async()=>{const num=/settings\.(curve|relayScale|faMult|maxSubs|minOwned)$/.test(ds.l);
+  if(ds.l)run(async()=>{const num=/settings\.(curve|relayScale|medleyMult|faMult|maxSubs|minOwned)$/.test(ds.l);
     if(num&&!(v!==""&&+v>=0))throw new Error("Enter a number.");
     if(ds.l==="stage"&&["draft","active"].includes(v)&&!L.settings.confirmed)throw new Error("Approve the scoring rules first.");
     if(/\.mgr$/.test(ds.l)&&v&&(L.picks.some(p=>p.athlete===v)||L.teams.some(x=>x.mgr===v)))throw new Error("That swimmer already has a team.");
