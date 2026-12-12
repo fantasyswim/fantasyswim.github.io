@@ -399,7 +399,7 @@ Import(){let h=card("Import completed results",`<input type="file" accept="appli
       `<select data-d="${p}.status">${["official","disqualified","declared_false_start","scratched","no_time","no_show","did_not_finish"].map(s=>`<option${s===r.status?" selected":""}>${s}</option>`).join("")}</select><br><label><input type="checkbox" data-d="${p}.exh"${r.exh?" checked":""}>exh</label>`,
       ev.type==="relay"?[0,1,2,3].map(k=>`<select data-d="${p}.memberIds.${k}">${athOpts(r.memberIds[k])}</select>${hint(r.members[k],r.memberIds[k],p+".memberIds."+k)}`).join("<br>"):`<select data-d="${p}.athlete">${athOpts(r.athlete)}</select>${hint(r.name,r.athlete,p+".athlete")}`,
       `<small>p${r.page} c${r.col}: ${esc(r.raw)}</small>${ev.type==="relay"?`<div><small>${(()=>{const l=relayLegs(r,ev);return l?"50 splits read: "+l.map(fmt).join(", "):"<span class=w>Could not read leg splits.</span> Type them:"})()}</small> <input size="22" data-d="${p}.legOverride" placeholder="override: 21.4, 22.1, 21.9, 22.3" value="${esc(r.legOverride||"")}"></div>`:""}${r.warn?`<div class=w>${esc(r.warn)}</div>`:""}`]}))).join("")+`</details><p><button data-a="commit">Save meet</button> <button data-a="cancel">Discard</button></p>`);
-  return h+card("Saved meets",table(["Meet","Date","Period",""],meets.map(m=>[esc(m.name),esc(m.date),`<select data-c="period" data-id="${m.id}">${opts(L.periods.map(p=>[p.id,p.name]),m.period,"none")}</select>`,`<button data-a="editMeet" data-id="${m.id}">Correct</button> <button data-a="delMeet" data-id="${m.id}">Delete</button>`])))},
+  return h+card("Saved meets",`<p><button data-a="rematchAll">Re-match all saved meets to roster</button> <small>Run this after adding swimmers or fixing the roster. No re-import needed.</small></p>`+diagHtml()+table(["Meet","Date","Period",""],meets.map(m=>[esc(m.name),esc(m.date),`<select data-c="period" data-id="${m.id}">${opts(L.periods.map(p=>[p.id,p.name]),m.period,"none")}</select>`,`<button data-a="editMeet" data-id="${m.id}">Correct</button> <button data-a="delMeet" data-id="${m.id}">Delete</button>`])))},
 Setup(){const s=L.settings,f=(k,v,sz=14)=>`<input size="${sz}" data-l="${k}" value="${esc(v)}">`,box=k=>`<input type="checkbox" data-l="settings.${k}"${s[k]?" checked":""}>`;
   const keys=[...new Set([...Object.keys(s.standards),...meets.flatMap(m=>m.events.map(eventKey))])].sort();
   return card("League",`Name ${f("name",L.name)} Season ${f("season",L.season,8)} School label as printed ${f("school",L.school)}<p>Stage <select data-l="stage">${["setup","draft","active","completed"].map(x=>`<option${x===L.stage?" selected":""}>${x}</option>`).join("")}</select></p>`)+
@@ -471,6 +471,11 @@ function checkHtml(d){return `<h3>Event-by-event check</h3><p><small>Splits as p
       `<small>${esc((r.splits||[]).join("  "))}${l?"<br>50s: "+l.map(fmt).join(", "):""}</small>`+(ev.type==="relay"&&ev.distance===200?`<br><input size="22" data-d="${p}.legOverride" placeholder="override 4 legs" value="${esc(r.legOverride||"")}">`:""),
       fl?`<span class="w">⚠ ${esc(fl)}</span>`:"✓"]}),bad=ev.results.filter(r=>chk(ev,r)).length;
   return `<details${bad?" open":""}><summary><b>${esc(ev.heading)}</b> · ${ev.results.length} rows${bad?` · <span class="w">⚠ ${bad}</span>`:""}</summary>`+table(["Pl","Who","School","Final","Splits","Check"],rows)+`</details>`}).join("")}
+function diagHtml(){return table(["Meet","Period","Our results","Matched to a swimmer","On a team (scores)","No standard set"],meets.map(m=>{
+  let ours=0,mt=0,own=0;const miss=new Set();
+  m.events.forEach(ev=>{if(!ev.results.length)return;if(ev.type!=="relay"&&!L.settings.standards[eventKey(ev)])miss.add(eventKey(ev));
+    if(ev.type==="relay")return;ev.results.forEach(r=>{if(!isOurs(r,m))return;ours++;if(r.athlete){mt++;if(m.period&&owner(L,r.athlete,m.period))own++}})});
+  return [esc(m.name),m.period?"✓":"<span class=w>NOT SET: scores nothing</span>",ours,mt,own,miss.size?`<span class=w>${esc([...miss].join("; "))}</span>`:"✓"]}))}
 const tradable=t=>L.athletes.filter(a=>a.active!==false&&!isMgr(L,a.id)&&owner(L,a.id)===t);
 function tradeSides(){const mineT=L.teams.filter(t=>t.id===me.team_id),from=mineT.find(t=>t.id===tradeDraft.from)?.id||mineT[0]?.id||"",others=L.teams.filter(t=>t.id!==from),to=others.find(t=>t.id===tradeDraft.to)?.id||others[0]?.id||"";return {from,to}}
 // ---- Results-drop animation: each individual event in order, then all relays as one final event
@@ -579,6 +584,7 @@ const actions={
     check(await db.rpc("respond_trade",{p_id:b.dataset.id,p_act:act}));toast("Trade "+({accept:"accepted",decline:"declined",cancel:"cancelled"}[act]))},
   replay:()=>{replayLatest()},
   rematch:()=>rematch(draftImport),
+  rematchAll:async()=>{for(const m of meets){rematch(m);m.events.forEach(e=>e.results.forEach(r=>{r.review=!!r.warn&&!r.reviewed}));check(await db.from("meets").update({data:m}).eq("id",m.id))}toast("Re-matched all saved meets")},
   cancel:()=>{draftImport=null},
   editMeet:b=>{draftImport=structuredClone(meets.find(m=>m.id===b.dataset.id));scrollTo(0,0)},
   delMeet:async b=>{if(confirm("Delete this meet, its scores and relay claims?"))check(await db.from("meets").delete().eq("id",b.dataset.id))},
