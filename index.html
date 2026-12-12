@@ -453,14 +453,12 @@ function addSwimmer(np){const name=String(getPath(draftImport,np)||"").trim();
 function reviewItems(d){const o=[];d.events.forEach((ev,i)=>ev.results.forEach((r,j)=>{if(!isOurs(r,d))return;const p=`events.${i}.results.${j}`;
   if(ev.type==="relay")[0,1,2,3].forEach(k=>{if(r.members[k]&&!(r.memberIds||[])[k])o.push({np:`${p}.members.${k}`,ip:`${p}.memberIds.${k}`,where:`${ev.heading} · relay ${r.relay}`})});
   else if(r.name&&!r.athlete)o.push({np:`${p}.name`,ip:`${p}.athlete`,where:ev.heading})}));return o}
-function reviewHtml(d){const it=reviewItems(d),w=[],sc=L.school||d.guessSchool||"your school";
+function autoResolve(d){reviewItems(d).forEach(x=>{const n=String(getPath(d,x.np)||""),a=suggest(n,L.athletes);if(a)setPath(d,x.ip,a.id);else{draftImport=d;addSwimmer(x.np)}});rematch(d)}
+function reviewHtml(d){const w=[];
   d.events.forEach(ev=>ev.results.forEach(r=>{if(isOurs(r,d)&&r.warn&&!r.reviewed)w.push(`${ev.heading}: ${r.warn} (${r.raw})`)}));
-  return `<h3>Needs review: ${it.length} unmatched ${esc(sc)} name${it.length===1?"":"s"}</h3>`+(it.length?
-    `<p><small>Fix the spelling in the first box (it re-matches automatically), pick the swimmer, or add them as new. Names that matched exactly were accepted automatically. Other schools are ignored.</small></p>`+
-    table(["Where","Name as printed","Match to swimmer",""],it.map(x=>[esc(x.where),`<input size="22" data-rv="1" data-d="${x.np}" value="${esc(getPath(d,x.np))}">`,
-      `<select data-rv="1" data-d="${x.ip}">${athOpts("")}</select>${hint(getPath(d,x.np),"",x.ip)}`,`<button data-a="addNew" data-np="${x.np}">Add as new swimmer</button>`]))+
-    `<p><button data-a="addAllNew">Add all ${it.length} as new swimmers</button></p>`:`<p>✓ Every ${esc(sc)} name matched automatically.</p>`)+
-    w.map(x=>`<p class="w">⚠ ${esc(x)}</p>`).join("")}
+  const n=reviewItems(d).length;
+  return `<h3>Review</h3>`+(n?`<p><small>${n} ${esc(L.school||d.guessSchool||"your school")} name${n===1?"":"s"} not on your roster yet will be matched or added automatically when you save.</small></p>`:"")+
+    (w.length?w.map(x=>`<p class="w">⚠ ${esc(x)}</p>`).join(""):"<p>✓ No parsing problems found.</p>")}
 function chk(ev,r){if(r.status!=="official")return "";const f=[],v=(r.splits||[]).map(cs).filter(Boolean),sum=v.reduce((a,b)=>a+b,0);
   if(r.warn)f.push(r.warn);
   if(ev.type==="relay"){if(ev.distance===200){const l=relayLegs(r,ev);if(!l)f.push("legs unreadable");else if(Math.abs(l.reduce((a,b)=>a+b,0)-r.value)>15)f.push("legs don't add to final")}}
@@ -587,7 +585,7 @@ const actions={
   cancel:()=>{draftImport=null},
   editMeet:b=>{draftImport=structuredClone(meets.find(m=>m.id===b.dataset.id));scrollTo(0,0)},
   delMeet:async b=>{if(confirm("Delete this meet, its scores and relay claims?"))check(await db.from("meets").delete().eq("id",b.dataset.id))},
-  commit:async()=>{const d=structuredClone(draftImport);if(!d.date||!d.name)throw new Error("Enter the meet name and date.");if(!L.school&&d.guessSchool)L.school=d.guessSchool;
+  commit:async()=>{if(!L.school&&draftImport.guessSchool)L.school=draftImport.guessSchool;autoResolve(draftImport);const d=structuredClone(draftImport);if(!d.date||!d.name)throw new Error("Enter the meet name and date.");if(!L.school&&d.guessSchool)L.school=d.guessSchool;
     d.events.forEach(ev=>ev.results.forEach(r=>{const f=String(r.final).replace(/^x/i,"");
       r.value=r.status!=="official"?null:ev.type==="diving"?Number(f)||null:cs(f);
       if(r.status==="official"&&!r.value)throw new Error(`Bad result "${r.final}" in ${ev.heading}. Fix it or change its status.`);
