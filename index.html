@@ -284,7 +284,7 @@ const aname=id=>L.athletes.find(a=>a.id===id)?.name||"?";
 const tname=id=>L.teams.find(t=>t.id===id)?.name||"Free agent";
 const opts=(list,sel,empty="—")=>`<option value="">${empty}</option>`+list.map(([v,t])=>`<option value="${esc(v)}"${v===sel?" selected":""}>${esc(t)}</option>`).join("");
 const pick=(i,k,list,v)=>`<select data-d="events.${i}.${k}">${opts(list.map(x=>[x,x]),list.find(x=>x.toLowerCase()===String(v).toLowerCase())||"")}</select>`;
-const hint=(name,id,path)=>{const a=!id&&suggest(name||"",L.athletes);return a?`<br><button data-a="suggest" data-p="${path}" data-id="${a.id}">Same as ${esc(a.name)}?</button>`:""};
+const hint=()=>"";
 const athOpts=sel=>opts([...L.athletes].sort((a,b)=>a.name.localeCompare(b.name)).map(a=>[a.id,a.name]),sel,"unresolved");
 const table=(head,rows)=>`<table><tr>${head.map(h=>`<th>${h}</th>`).join("")}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table>`;
 const card=(h,b)=>`<div class="c"><h2>${h}</h2>${b}</div>`;
@@ -453,11 +453,11 @@ function addSwimmer(np){const name=String(getPath(draftImport,np)||"").trim();
 function reviewItems(d){const o=[];d.events.forEach((ev,i)=>ev.results.forEach((r,j)=>{if(!isOurs(r,d))return;const p=`events.${i}.results.${j}`;
   if(ev.type==="relay")[0,1,2,3].forEach(k=>{if(r.members[k]&&!(r.memberIds||[])[k])o.push({np:`${p}.members.${k}`,ip:`${p}.memberIds.${k}`,where:`${ev.heading} · relay ${r.relay}`})});
   else if(r.name&&!r.athlete)o.push({np:`${p}.name`,ip:`${p}.athlete`,where:ev.heading})}));return o}
-function autoResolve(d){reviewItems(d).forEach(x=>{const n=String(getPath(d,x.np)||""),a=suggest(n,L.athletes);if(a)setPath(d,x.ip,a.id);else{draftImport=d;addSwimmer(x.np)}});rematch(d)}
+function autoResolve(d){reviewItems(d).forEach(x=>{const a=suggest(String(getPath(d,x.np)||""),L.athletes);if(a)setPath(d,x.ip,a.id)});rematch(d)}
 function reviewHtml(d){const w=[];
   d.events.forEach(ev=>ev.results.forEach(r=>{if(isOurs(r,d)&&r.warn&&!r.reviewed)w.push(`${ev.heading}: ${r.warn} (${r.raw})`)}));
-  const n=reviewItems(d).length;
-  return `<h3>Review</h3>`+(n?`<p><small>${n} ${esc(L.school||d.guessSchool||"your school")} name${n===1?"":"s"} not on your roster yet will be matched or added automatically when you save.</small></p>`:"")+
+  const n=reviewItems(d).map(x=>getPath(d,x.np));
+  return `<h3>Review</h3>`+(n.length?`<p><small>${n.length} name${n.length===1?"":"s"} not on your roster (no points until added in Setup): ${esc([...new Set(n)].join("; "))}</small></p>`:"")+
     (w.length?w.map(x=>`<p class="w">⚠ ${esc(x)}</p>`).join(""):"<p>✓ No parsing problems found.</p>")}
 function chk(ev,r){if(r.status!=="official")return "";const f=[],v=(r.splits||[]).map(cs).filter(Boolean),sum=v.reduce((a,b)=>a+b,0);
   if(r.warn)f.push(r.warn);
@@ -578,10 +578,7 @@ const actions={
     if(!confirm(`${act==="accept"?"Accept":act==="decline"?"Decline":"Cancel"} this trade?`))return;
     check(await db.rpc("respond_trade",{p_id:b.dataset.id,p_act:act}));toast("Trade "+({accept:"accepted",decline:"declined",cancel:"cancelled"}[act]))},
   replay:()=>{replayLatest()},
-  suggest:b=>setPath(draftImport,b.dataset.p,b.dataset.id),
   rematch:()=>rematch(draftImport),
-  addNew:async b=>{addSwimmer(b.dataset.np);await save();rematch(draftImport)},
-  addAllNew:async()=>{reviewItems(draftImport).forEach(x=>addSwimmer(x.np));await save();rematch(draftImport)},
   cancel:()=>{draftImport=null},
   editMeet:b=>{draftImport=structuredClone(meets.find(m=>m.id===b.dataset.id));scrollTo(0,0)},
   delMeet:async b=>{if(confirm("Delete this meet, its scores and relay claims?"))check(await db.from("meets").delete().eq("id",b.dataset.id))},
@@ -591,7 +588,7 @@ const actions={
       if(r.status==="official"&&!r.value)throw new Error(`Bad result "${r.final}" in ${ev.heading}. Fix it or change its status.`);
       r.place=r.place===""||r.place==null?null:+r.place;
       const ours=isOurs(r,d);
-      r.review=!!r.warn&&!r.reviewed||ours&&(ev.type==="relay"?r.memberIds.some(x=>!x):!r.athlete)}));
+      r.review=!!r.warn&&!r.reviewed}));
     check(await db.from("meets").upsert({id:d.id,file_hash:d.hash,data:d}));remember(d);await save();draftImport=null;toast("Meet saved")},
   loadStd:async()=>{const s=L.settings.standards;
     [["50","Freestyle","22.50"],["100","Freestyle","49.50"],["200","Freestyle","1:49.00"],["500","Freestyle","4:55.00"],["100","Backstroke","55.50"],["100","Breaststroke","1:02.00"],["100","Butterfly","54.00"],["200","Individual Medley","2:02.00"],["200","Medley Relay","1:40.00"],["200","Freestyle Relay","1:30.00"],["400","Freestyle Relay","3:20.00"]]
