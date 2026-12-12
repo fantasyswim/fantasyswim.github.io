@@ -136,10 +136,7 @@ function parseMeet(pages){
         res.raw+=" | "+t;
         if(splitLine){res.splits.push(...stok.map(x=>x.replace(/[()]/g,"")));if(ev.type==="relay")res.legRaw=(res.legRaw||[]).concat(stok)}
         else if(ev.type==="relay"&&isRoster|| ev.type==="relay"&&t.includes(",")){
-          // Roster lines hold two "Last, First" names run together: "Kim, Eric Mauer, Nolan". Split on commas; the last word before the next comma is the next swimmer's last name.
-          const names=/\d\)/.test(t)?t.split(/\s*\d\)\s*/):(()=>{const p=t.split(",").map(s=>s.trim()),o=[];let last=p[0];
-            for(let i=1;i<p.length;i++){const f=p[i],k=f.lastIndexOf(" ");
-              if(i<p.length-1&&k>0){o.push(last+", "+f.slice(0,k));last=f.slice(k+1)}else o.push(last+", "+f)}return o})();
+          const names=/\d\)/.test(t)?t.split(/\s*\d\)\s*/):(t.match(/[^,]+?,\s*.+?(?:\s(?:FR|SO|JR|SR|\d{1,2})(?=\s|$)|$)/g)||[]);
           names.map(n=>n.replace(/\s+(FR|SO|JR|SR|\d{1,2})$/,"").trim()).filter(Boolean).forEach(n=>res.members.push(n))}
         else if(res.status!=="official")res.detail=(res.detail+" "+t).trim();
         else res.warn="Extra text under row: check the source";
@@ -242,7 +239,7 @@ const parseFr=c=>{const p=String(c.result_id||"").split("|");return p[0]==="fr"&
 const claimPer=(c,meets)=>String(c.meet_id).startsWith("wk:")?String(c.meet_id).slice(3):(meets.find(x=>x.id===c.meet_id)||{}).period;
 const wkKey=o=>gnorm(o.gender)+" "+o.stroke;
 function weekOptions(meets){const unit=meets.flatMap(m=>m.events).find(e=>e.unit)?.unit||"Yards",o=[];
-  for(const g of ["Boys"])for(const stroke of ["Freestyle Relay","Medley Relay"])o.push({key:g.toLowerCase()+" "+stroke,gender:g,distance:200,unit,stroke,type:"relay",heading:`${g} 200 ${unit} ${stroke}`});return o}
+  for(const g of ["Boys"])for(const stroke of ["Freestyle Relay","Medley Relay"])o.push({key:g.toLowerCase()+" "+stroke,gender:g,distance:200,unit,stroke,type:"relay",heading:`${g} 200 ${stroke}`});return o}
 // Lineups lock once the week is final or a meet has been imported into it (results are out).
 const weekLocked=(L,meets,pid)=>{const p=L.periods.find(x=>x.id===pid);return !p||!!p.final||meets.some(m=>m.period===pid)};
 // Score a saved lineup using the splits from the meet(s) assigned to its week. null = no meet yet (nothing to score).
@@ -284,7 +281,7 @@ const aname=id=>L.athletes.find(a=>a.id===id)?.name||"?";
 const tname=id=>L.teams.find(t=>t.id===id)?.name||"Free agent";
 const opts=(list,sel,empty="—")=>`<option value="">${empty}</option>`+list.map(([v,t])=>`<option value="${esc(v)}"${v===sel?" selected":""}>${esc(t)}</option>`).join("");
 const pick=(i,k,list,v)=>`<select data-d="events.${i}.${k}">${opts(list.map(x=>[x,x]),list.find(x=>x.toLowerCase()===String(v).toLowerCase())||"")}</select>`;
-const hint=()=>"";
+const hint=(name,id,path)=>{const a=!id&&suggest(name||"",L.athletes);return a?`<br><button data-a="suggest" data-p="${path}" data-id="${a.id}">Same as ${esc(a.name)}?</button>`:""};
 const athOpts=sel=>opts([...L.athletes].sort((a,b)=>a.name.localeCompare(b.name)).map(a=>[a.id,a.name]),sel,"unresolved");
 const table=(head,rows)=>`<table><tr>${head.map(h=>`<th>${h}</th>`).join("")}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table>`;
 const card=(h,b)=>`<div class="c"><h2>${h}</h2>${b}</div>`;
@@ -392,14 +389,14 @@ Import(){let h=card("Import completed results",`<input type="file" accept="appli
   const d=draftImport;
   if(d)h+=card("Review before saving",`${d.warnings.map(w=>`<p class="w">⚠ ${esc(w)}</p>`).join("")}
   <p>Name <input data-d="name" value="${esc(d.name)}"> Date <input type="date" data-d="date" value="${esc(d.date)}"> Period <select data-d="period">${opts(L.periods.map(p=>[p.id,p.name]),d.period,"none yet")}</select></p>
-  <p><small>Blank athlete = not credited to anyone. Other schools can stay unresolved. Fix anything wrong here; the original row stays visible. To change rosters, finish this import or add swimmers first (then re-run matching).</small></p><button data-a="rematch">Re-run matching</button> <button data-a="commit">Save meet</button>`+reviewHtml(d)+checkHtml(d)+`<details><summary><b>Full editor (every row)</b></summary>`+
+  <p><small>Blank athlete = not credited to anyone. Other schools can stay unresolved. Fix anything wrong here; the original row stays visible. To change rosters, finish this import or add swimmers first (then re-run matching).</small></p><button data-a="rematch">Re-run matching</button>`+
   d.events.map((ev,i)=>`<h3>${esc(ev.heading)}</h3>Gender ${pick(i,"gender",["Boys","Girls","Men","Women","Mixed"],ev.gender)} Distance <input size="5" data-d="events.${i}.distance" value="${esc(ev.distance??"")}"> ${pick(i,"unit",["yards","meters"],ev.unit)} ${pick(i,"stroke",ev.type==="relay"?["Medley Relay","Freestyle Relay"]:ev.type==="diving"?["Diving"]:["Freestyle","Backstroke","Breaststroke","Butterfly","Individual Medley"],ev.stroke)} Division <input size="10" data-d="events.${i}.division" value="${esc(ev.division)}">`+
   table(["Pl","Name / relay","School","Result","Status","Athlete match","Source"],ev.results.map((r,j)=>{const p=`events.${i}.results.${j}`,inp=(k,s)=>`<input size="${s}" data-d="${p}.${k}" value="${esc(r[k]??"")}">`;
     return [inp("place",2),ev.type==="relay"?inp("relay",2)+(r.members||[]).concat(["","","",""]).slice(0,4).map((n,k)=>`<br><input size="18" data-d="${p}.members.${k}" value="${esc(n)}">`).join(""):inp("name",18),inp("team",8),inp("final",8),
       `<select data-d="${p}.status">${["official","disqualified","declared_false_start","scratched","no_time","no_show","did_not_finish"].map(s=>`<option${s===r.status?" selected":""}>${s}</option>`).join("")}</select><br><label><input type="checkbox" data-d="${p}.exh"${r.exh?" checked":""}>exh</label>`,
       ev.type==="relay"?[0,1,2,3].map(k=>`<select data-d="${p}.memberIds.${k}">${athOpts(r.memberIds[k])}</select>${hint(r.members[k],r.memberIds[k],p+".memberIds."+k)}`).join("<br>"):`<select data-d="${p}.athlete">${athOpts(r.athlete)}</select>${hint(r.name,r.athlete,p+".athlete")}`,
-      `<small>p${r.page} c${r.col}: ${esc(r.raw)}</small>${ev.type==="relay"?`<div><small>${(()=>{const l=relayLegs(r,ev);return l?"50 splits read: "+l.map(fmt).join(", "):"<span class=w>Could not read leg splits.</span> Type them:"})()}</small> <input size="22" data-d="${p}.legOverride" placeholder="override: 21.4, 22.1, 21.9, 22.3" value="${esc(r.legOverride||"")}"></div>`:""}${r.warn?`<div class=w>${esc(r.warn)}</div>`:""}`]}))).join("")+`</details><p><button data-a="commit">Save meet</button> <button data-a="cancel">Discard</button></p>`);
-  return h+card("Saved meets",`<p><button data-a="rematchAll">Re-match all saved meets to roster</button> <small>Run this after adding swimmers or fixing the roster. No re-import needed.</small></p>`+diagHtml()+table(["Meet","Date","Period",""],meets.map(m=>[esc(m.name),esc(m.date),`<select data-c="period" data-id="${m.id}">${opts(L.periods.map(p=>[p.id,p.name]),m.period,"none")}</select>`,`<button data-a="editMeet" data-id="${m.id}">Correct</button> <button data-a="delMeet" data-id="${m.id}">Delete</button>`])))},
+      `<small>p${r.page} c${r.col}: ${esc(r.raw)}</small>${ev.type==="relay"?`<div><small>${(()=>{const l=relayLegs(r,ev);return l?"50 splits read: "+l.map(fmt).join(", "):"<span class=w>Could not read leg splits.</span> Type them:"})()}</small> <input size="22" data-d="${p}.legOverride" placeholder="override: 21.4, 22.1, 21.9, 22.3" value="${esc(r.legOverride||"")}"></div>`:""}${r.warn?`<div class=w>${esc(r.warn)}</div>`:""}`]}))).join("")+`<p><button data-a="commit">Save meet</button> <button data-a="cancel">Discard</button></p>`);
+  return h+card("Saved meets",table(["Meet","Date","Period",""],meets.map(m=>[esc(m.name),esc(m.date),`<select data-c="period" data-id="${m.id}">${opts(L.periods.map(p=>[p.id,p.name]),m.period,"none")}</select>`,`<button data-a="editMeet" data-id="${m.id}">Correct</button> <button data-a="delMeet" data-id="${m.id}">Delete</button>`])))},
 Setup(){const s=L.settings,f=(k,v,sz=14)=>`<input size="${sz}" data-l="${k}" value="${esc(v)}">`,box=k=>`<input type="checkbox" data-l="settings.${k}"${s[k]?" checked":""}>`;
   const keys=[...new Set([...Object.keys(s.standards),...meets.flatMap(m=>m.events.map(eventKey))])].sort();
   return card("League",`Name ${f("name",L.name)} Season ${f("season",L.season,8)} School label as printed ${f("school",L.school)}<p>Stage <select data-l="stage">${["setup","draft","active","completed"].map(x=>`<option${x===L.stage?" selected":""}>${x}</option>`).join("")}</select></p>`)+
@@ -424,7 +421,7 @@ function render(){
 }
 const setPath=(o,p,v)=>{const k=p.split("."),last=k.pop();k.reduce((a,x)=>a[x],o)[last]=v};
 function rematch(d){d.events.forEach(ev=>{const known=(L.eventNames||{})[headKey(ev.heading)];if(known&&known.type===ev.type&&!ev.fixed)Object.assign(ev,known);ev.results.forEach(r=>{
-  const ours=isOurs(r,d);
+  const ours=!L.school||norm(r.team)===norm(L.school);
   if(ev.type==="relay"){r.memberIds=r.memberIds||[];[0,1,2,3].forEach(k=>r.memberIds[k]=r.memberIds[k]||(ours&&r.members[k]?matchAthlete(r.members[k],L.athletes):""))}
   else r.athlete=r.athlete||(ours?matchAthlete(r.name,L.athletes):"")})})}
 function remember(d){const learn=(id,name)=>{const a=L.athletes.find(a=>a.id===id);if(a&&name&&!spellings(a).some(x=>nameKey(x)===nameKey(name)))(a.aliases=a.aliases||[]).push(name)};
@@ -439,43 +436,10 @@ async function readPdf(file){
   for(let i=1;i<=pdf.numPages;i++){const pg=await pdf.getPage(i),vp=pg.getViewport({scale:1}),tc=await pg.getTextContent();
     pages.push({width:vp.width,words:tc.items.filter(t=>t.str.trim()).map(t=>{const [x,y]=vp.convertToViewportPoint(t.transform[4],t.transform[5]);return {x,y,s:t.str.trim()}})})}
   const d={...parseMeet(pages),id:uid(),hash,period:"",pages:pdf.numPages,file:file.name};
-  const cnt={};d.events.forEach(e=>e.results.forEach(r=>{if(r.team)cnt[r.team]=(cnt[r.team]||0)+1}));d.guessSchool=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0]?.[0]||"";
-  if(!L.school&&d.guessSchool)d.warnings.push(`Your school label is not set, so "${d.guessSchool}" (most results) is treated as your school. It is saved when you save this meet; change it in Setup if wrong.`);
   if(meets.some(m=>m.date===d.date&&norm(m.name)===norm(d.name)))d.warnings.push("A meet with this name and date already exists. Check this is not a repeat.");
   if(!d.events.some(e=>e.results.length))throw new Error(d.warnings.join(" "));
   rematch(d);return d;
 }
-const getPath=(o,p)=>p.split(".").reduce((a,x)=>a[x],o);
-const isOurs=(r,d)=>{const s=L.school||d.guessSchool||"";return !s||norm(r.team)===norm(s)};
-function addSwimmer(np){const name=String(getPath(draftImport,np)||"").trim();
-  if(name&&!L.athletes.some(a=>spellings(a).some(x=>nameKey(x)===nameKey(name))))L.athletes.push({id:uid(),name,grade:"",active:true})}
-// Only our own school's unmatched names need a human look; other schools are ignored.
-function reviewItems(d){const o=[];d.events.forEach((ev,i)=>ev.results.forEach((r,j)=>{if(!isOurs(r,d))return;const p=`events.${i}.results.${j}`;
-  if(ev.type==="relay")[0,1,2,3].forEach(k=>{if(r.members[k]&&!(r.memberIds||[])[k])o.push({np:`${p}.members.${k}`,ip:`${p}.memberIds.${k}`,where:`${ev.heading} · relay ${r.relay}`})});
-  else if(r.name&&!r.athlete)o.push({np:`${p}.name`,ip:`${p}.athlete`,where:ev.heading})}));return o}
-function autoResolve(d){reviewItems(d).forEach(x=>{const a=suggest(String(getPath(d,x.np)||""),L.athletes);if(a)setPath(d,x.ip,a.id)});rematch(d)}
-function reviewHtml(d){const w=[];
-  d.events.forEach(ev=>ev.results.forEach(r=>{if(isOurs(r,d)&&r.warn&&!r.reviewed)w.push(`${ev.heading}: ${r.warn} (${r.raw})`)}));
-  const n=reviewItems(d).map(x=>getPath(d,x.np));
-  return `<h3>Review</h3>`+(n.length?`<p><small>${n.length} name${n.length===1?"":"s"} not on your roster (no points until added in Setup): ${esc([...new Set(n)].join("; "))}</small></p>`:"")+
-    (w.length?w.map(x=>`<p class="w">⚠ ${esc(x)}</p>`).join(""):"<p>✓ No parsing problems found.</p>")}
-function chk(ev,r){if(r.status!=="official")return "";const f=[],v=(r.splits||[]).map(cs).filter(Boolean),sum=v.reduce((a,b)=>a+b,0);
-  if(r.warn)f.push(r.warn);
-  if(ev.type==="relay"){if(ev.distance===200){const l=relayLegs(r,ev);if(!l)f.push("legs unreadable");else if(Math.abs(l.reduce((a,b)=>a+b,0)-r.value)>15)f.push("legs don't add to final")}}
-  else if(ev.type!=="diving"&&v.length&&r.value&&Math.abs(sum-r.value)>15&&Math.abs(v[v.length-1]-r.value)>15)f.push("splits don't add to final");
-  return f.join("; ")}
-function checkHtml(d){return `<h3>Event-by-event check</h3><p><small>Splits as printed. ⚠ marks anything odd. Edit the final time or relay legs right here.</small></p>`+d.events.map((ev,i)=>{
-  const rows=ev.results.map((r,j)=>{const p=`events.${i}.results.${j}`,fl=chk(ev,r),l=ev.type==="relay"&&ev.distance===200?relayLegs(r,ev):null;
-    return [r.place??"–",esc(ev.type==="relay"?(r.relay||"")+": "+(r.members||[]).join(" / "):r.name),esc(r.team),
-      `<input size="8" data-d="${p}.final" value="${esc(r.final)}">${r.status!=="official"?`<br><small>${esc(r.status)}</small>`:""}`,
-      `<small>${esc((r.splits||[]).join("  "))}${l?"<br>50s: "+l.map(fmt).join(", "):""}</small>`+(ev.type==="relay"&&ev.distance===200?`<br><input size="22" data-d="${p}.legOverride" placeholder="override 4 legs" value="${esc(r.legOverride||"")}">`:""),
-      fl?`<span class="w">⚠ ${esc(fl)}</span>`:"✓"]}),bad=ev.results.filter(r=>chk(ev,r)).length;
-  return `<details${bad?" open":""}><summary><b>${esc(ev.heading)}</b> · ${ev.results.length} rows${bad?` · <span class="w">⚠ ${bad}</span>`:""}</summary>`+table(["Pl","Who","School","Final","Splits","Check"],rows)+`</details>`}).join("")}
-function diagHtml(){return table(["Meet","Period","Our results","Matched to a swimmer","On a team (scores)","No standard set"],meets.map(m=>{
-  let ours=0,mt=0,own=0;const miss=new Set();
-  m.events.forEach(ev=>{if(!ev.results.length)return;if(ev.type!=="relay"&&!L.settings.standards[eventKey(ev)])miss.add(eventKey(ev));
-    if(ev.type==="relay")return;ev.results.forEach(r=>{if(!isOurs(r,m))return;ours++;if(r.athlete){mt++;if(m.period&&owner(L,r.athlete,m.period))own++}})});
-  return [esc(m.name),m.period?"✓":"<span class=w>NOT SET: scores nothing</span>",ours,mt,own,miss.size?`<span class=w>${esc([...miss].join("; "))}</span>`:"✓"]}))}
 const tradable=t=>L.athletes.filter(a=>a.active!==false&&!isMgr(L,a.id)&&owner(L,a.id)===t);
 function tradeSides(){const mineT=L.teams.filter(t=>t.id===me.team_id),from=mineT.find(t=>t.id===tradeDraft.from)?.id||mineT[0]?.id||"",others=L.teams.filter(t=>t.id!==from),to=others.find(t=>t.id===tradeDraft.to)?.id||others[0]?.id||"";return {from,to}}
 // ---- Results-drop animation: each individual event in order, then all relays as one final event
@@ -583,18 +547,18 @@ const actions={
     if(!confirm(`${act==="accept"?"Accept":act==="decline"?"Decline":"Cancel"} this trade?`))return;
     check(await db.rpc("respond_trade",{p_id:b.dataset.id,p_act:act}));toast("Trade "+({accept:"accepted",decline:"declined",cancel:"cancelled"}[act]))},
   replay:()=>{replayLatest()},
+  suggest:b=>setPath(draftImport,b.dataset.p,b.dataset.id),
   rematch:()=>rematch(draftImport),
-  rematchAll:async()=>{for(const m of meets){rematch(m);m.events.forEach(e=>e.results.forEach(r=>{r.review=!!r.warn&&!r.reviewed}));check(await db.from("meets").update({data:m}).eq("id",m.id))}toast("Re-matched all saved meets")},
   cancel:()=>{draftImport=null},
   editMeet:b=>{draftImport=structuredClone(meets.find(m=>m.id===b.dataset.id));scrollTo(0,0)},
   delMeet:async b=>{if(confirm("Delete this meet, its scores and relay claims?"))check(await db.from("meets").delete().eq("id",b.dataset.id))},
-  commit:async()=>{if(!L.school&&draftImport.guessSchool)L.school=draftImport.guessSchool;autoResolve(draftImport);const d=structuredClone(draftImport);if(!d.date||!d.name)throw new Error("Enter the meet name and date.");if(!L.school&&d.guessSchool)L.school=d.guessSchool;
+  commit:async()=>{const d=structuredClone(draftImport);if(!d.date||!d.name)throw new Error("Enter the meet name and date.");
     d.events.forEach(ev=>ev.results.forEach(r=>{const f=String(r.final).replace(/^x/i,"");
       r.value=r.status!=="official"?null:ev.type==="diving"?Number(f)||null:cs(f);
       if(r.status==="official"&&!r.value)throw new Error(`Bad result "${r.final}" in ${ev.heading}. Fix it or change its status.`);
       r.place=r.place===""||r.place==null?null:+r.place;
-      const ours=isOurs(r,d);
-      r.review=!!r.warn&&!r.reviewed}));
+      const ours=!L.school||norm(r.team)===norm(L.school);
+      r.review=!!r.warn&&!r.reviewed||ours&&(ev.type==="relay"?r.memberIds.some(x=>!x):!r.athlete)}));
     check(await db.from("meets").upsert({id:d.id,file_hash:d.hash,data:d}));remember(d);await save();draftImport=null;toast("Meet saved")},
   loadStd:async()=>{const s=L.settings.standards;
     [["50","Freestyle","22.50"],["100","Freestyle","49.50"],["200","Freestyle","1:49.00"],["500","Freestyle","4:55.00"],["100","Backstroke","55.50"],["100","Breaststroke","1:02.00"],["100","Butterfly","54.00"],["200","Individual Medley","2:02.00"],["200","Medley Relay","1:40.00"],["200","Freestyle Relay","1:30.00"],["400","Freestyle Relay","3:20.00"]]
@@ -632,7 +596,7 @@ document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)r
   const a=b.dataset.a;if(a)run(()=>actions[a](b),!["audit","backup"].includes(a))});
 document.addEventListener("input",e=>{if(e.target.matches("[data-filter]")){const q=e.target.value.toLowerCase();e.target.closest(".c").querySelectorAll("tr").forEach((r,i)=>r.hidden=i>0&&!r.textContent.toLowerCase().includes(q))}});
 document.addEventListener("change",e=>{const t=e.target,v=t.type==="checkbox"?t.checked:t.value,ds=t.dataset;
-  if(ds.d){setPath(draftImport,ds.d,v);const em=/^events\.(\d+)\.(gender|distance|unit|stroke)$/.exec(ds.d);if(em){const ev=draftImport.events[em[1]];ev.fixed=true;if(em[2]==="distance")ev.distance=+v||null}const m=/^(events\.\d+\.results\.\d+)\./.exec(ds.d);if(m)setPath(draftImport,m[1]+".reviewed",true);if(ds.rv){if(/\.(name|members\.\d)$/.test(ds.d))rematch(draftImport);render()}return}
+  if(ds.d){setPath(draftImport,ds.d,v);const em=/^events\.(\d+)\.(gender|distance|unit|stroke)$/.exec(ds.d);if(em){const ev=draftImport.events[em[1]];ev.fixed=true;if(em[2]==="distance")ev.distance=+v||null}const m=/^(events\.\d+\.results\.\d+)\./.exec(ds.d);if(m)setPath(draftImport,m[1]+".reviewed",true);return}
   if(ds.fr){const p=ds.fr.split("|"),k=p.slice(0,3).join("|"),old=claims.find(c=>claimPer(c,meets)===p[0]&&c.team_id===p[2]&&parseFr(c)?.key===p[1]),n=[...(relayDraft[k]||(old?parseFr(old).ids:["","","",""]))];n[+p[3]]=v;relayDraft[k]=n;render();return}
   if(ds.c==="rteam"){relayTeam=v;render();return}
   if(ds.c==="rkind"){relayKind[ds.k]=v;render();return}
