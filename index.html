@@ -246,8 +246,12 @@ function splitPool(L,m,opt){
     evs("relay",400,"Freestyle Relay").forEach(ev=>swims(ev,(id,k,t)=>add(one,id,t,"50 split, 400 free relay",1)));
     evs("individual",50,"Freestyle").forEach(ev=>ev.results.forEach(r=>{if(r.status==="official"&&!ex(r))add(one,r.athlete,r.value,"50 free",1)}));
     evs("relay",200,"Medley Relay").forEach(ev=>swims(ev,(id,k,t)=>{if(k===3)add(one,id,t,"free leg, medley relay",2)}));
-  }else evs("relay",200,"Medley Relay").forEach(ev=>swims(ev,(id,k,t)=>add(out[k],id,t,"medley relay",0)));
-  return out}
+  }else{
+    evs("relay",200,"Medley Relay").forEach(ev=>swims(ev,(id,k,t)=>add(out[k],id,t,"medley relay",0)));
+    evs("relay",200,"Freestyle Relay").forEach(ev=>swims(ev,(id,k,t)=>add(out[3],id,t,"200 free relay",1)));
+  }
+  return out
+}
 const frId=(team,key,ids)=>`fr|${team}|${key}|${ids.join(",")}`;
 // A lineup's key is "<gender> <stroke>" (e.g. "boys Freestyle Relay"). Older saves used "boys 200 Yards Freestyle Relay"; both read the same.
 const parseFr=c=>{const p=String(c.result_id||"").split("|");return p[0]==="fr"&&p.length===4?{team:p[1],key:p[2].replace(/^(\S+) 200 \S+ /,"$1 "),ids:p[3].split(",")}:null};
