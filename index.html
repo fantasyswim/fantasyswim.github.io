@@ -70,6 +70,23 @@ function parseHeading(text){
     type:stroke==="Diving"?"diving":relay?"relay":"individual",
     division:(/junior varsity|\bJV\b|varsity|combined/i.exec(r)||[""])[0]};
 }
+// Relay roster lines look like "Last, First Last, First" (no numbers) or "1) Last, First 2) Last, First".
+// N commas = N names; each middle chunk is "<first name of previous> <last name of next>".
+function relayNames(t){
+  t=t.replace(/^r:[+-]?[\d.]+\s*/i,"");
+  if(/\d\)/.test(t))return t.split(/\s*\d\)\s*/).map(n=>n.replace(/\s+(FR|SO|JR|SR|\d{1,2})$/,"").trim()).filter(n=>n&&!/^r:/i.test(n));
+  const parts=t.split(/\s*,\s*/);if(parts.length<2)return [];
+  const out=[];let last=parts[0].trim();
+  for(let i=1;i<parts.length;i++){
+    const w=parts[i].trim().split(/\s+/);
+    if(i===parts.length-1){out.push(last+", "+w.join(" ").replace(/\s+(FR|SO|JR|SR|\d{1,2})$/,""));break}
+    let n=1;
+    if(w.length>2&&/^[A-Z]\.?$/.test(w[1]))n=2;                       // middle initial stays with first name
+    const first=w.slice(0,n).join(" ");
+    if(/^(FR|SO|JR|SR|\d{1,2})$/.test(w[n]||"")&&w.length>n+1)n++;     // grade printed between names
+    out.push(last+", "+first);last=w.slice(n).join(" ");
+  }
+  return out}
 const eventKey=e=>[({men:"boys",women:"girls"}[e.gender.toLowerCase()]||e.gender.toLowerCase()),e.distance,e.unit,e.stroke].join(" ");
 
 // words: [{x,x1,y,s}] with y increasing downward. Returns columns of lines, split at gutters no word crosses.
@@ -136,11 +153,7 @@ function parseMeet(pages){
         res.raw+=" | "+t;
         if(splitLine){res.splits.push(...stok.map(x=>x.replace(/[()]/g,"")));if(ev.type==="relay")res.legRaw=(res.legRaw||[]).concat(stok)}
         else if(ev.type==="relay"&&isRoster|| ev.type==="relay"&&t.includes(",")){
-          // Roster lines hold two "Last, First" names run together: "Kim, Eric Mauer, Nolan". Split on commas; the last word before the next comma is the next swimmer's last name.
-          const names=/\d\)/.test(t)?t.split(/\s*\d\)\s*/):(()=>{const p=t.split(",").map(s=>s.trim()),o=[];let last=p[0];
-            for(let i=1;i<p.length;i++){const f=p[i],k=f.lastIndexOf(" ");
-              if(i<p.length-1&&k>0){o.push(last+", "+f.slice(0,k));last=f.slice(k+1)}else o.push(last+", "+f)}return o})();
-          names.map(n=>n.replace(/\s+(FR|SO|JR|SR|\d{1,2})$/,"").trim()).filter(Boolean).forEach(n=>res.members.push(n))}
+          relayNames(t).forEach(n=>res.members.push(n))}
         else if(res.status!=="official")res.detail=(res.detail+" "+t).trim();
         else res.warn="Extra text under row: check the source";
       }
@@ -242,7 +255,7 @@ const parseFr=c=>{const p=String(c.result_id||"").split("|");return p[0]==="fr"&
 const claimPer=(c,meets)=>String(c.meet_id).startsWith("wk:")?String(c.meet_id).slice(3):(meets.find(x=>x.id===c.meet_id)||{}).period;
 const wkKey=o=>gnorm(o.gender)+" "+o.stroke;
 function weekOptions(meets){const unit=meets.flatMap(m=>m.events).find(e=>e.unit)?.unit||"Yards",o=[];
-  for(const g of ["Boys"])for(const stroke of ["Freestyle Relay","Medley Relay"])o.push({key:g.toLowerCase()+" "+stroke,gender:g,distance:200,unit,stroke,type:"relay",heading:`${g} 200 ${unit} ${stroke}`});return o}
+  for(const g of ["Boys"])for(const stroke of ["Freestyle Relay","Medley Relay"])o.push({key:g.toLowerCase()+" "+stroke,gender:g,distance:200,unit,stroke,type:"relay",heading:`${g} 200 ${stroke}`});return o}
 // Lineups lock once the week is final or a meet has been imported into it (results are out).
 const weekLocked=(L,meets,pid)=>{const p=L.periods.find(x=>x.id===pid);return !p||!!p.final||meets.some(m=>m.period===pid)};
 // Score a saved lineup using the splits from the meet(s) assigned to its week. null = no meet yet (nothing to score).
